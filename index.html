@@ -70,7 +70,21 @@
         }
         .otp-badge.collapsed { transform: translateX(calc(100% - 15px)); opacity: 0.5; }
         .otp-badge.collapsed:hover { opacity: 1; }
-        body.theme-local .otp-badge { display: block; }
+        /* ปรับตำแหน่งป้าย OTP ให้อยู่ระดับเดียวกับแถบฝูงบินในโหมด Local */
+        body.theme-local .otp-badge { 
+            display: block; 
+            top: 10px; 
+            right: 15px; 
+            padding: 6px 15px; 
+            font-size: 2.6vh; 
+            background: #1a1d20; 
+            border: 1px solid #555; 
+            box-shadow: none; 
+            border-radius: 6px; 
+        }
+        body.theme-local .otp-badge.collapsed { 
+            transform: translateX(calc(100% - 5px)); 
+        }
 
         /* หน้าต่างกรอกรหัส (Login) */
         .otp-gate {
@@ -123,7 +137,7 @@
 
     <!-- หน้าต่าง Login (แสดงเฉพาะออนไลน์) -->
     <div id="otpGate" class="otp-gate" style="display:none;">
-        <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" alt="Logo" style="height: 120px; margin-bottom: 20px;">
+        <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" onerror="this.onerror=null; this.src='logo_main.png';" alt="Logo" style="height: 120px; margin-bottom: 20px;">
         <div class="otp-title">🔒 กรุณากรอกรหัส OTP</div>
         <input type="text" id="otpInput" maxlength="6" placeholder="- - - - - -" inputmode="numeric">
         <button onclick="submitOtp()">ยืนยัน</button>
@@ -304,6 +318,32 @@
       }
 
       // ==========================================
+      // ระบบป้องกัน XSS (Security Sanitizer)
+      // ==========================================
+      function escapeText(str) {
+        if (str === null || str === undefined) return "";
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+      }
+
+      function sanitizeSummaryHtml(htmlStr, isLocal) {
+        if (!htmlStr) return "";
+        let s = String(htmlStr);
+        // ลบ script, event handlers (เช่น onerror, onclick) และ javascript: protocol ทั้งหมด
+        s = s.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
+        s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+        s = s.replace(/javascript\s*:/gi, "");
+        if (!isLocal) {
+          s = s.replace(/>[^<]*\s*:\s*<span/g, "><span");
+        }
+        return s;
+      }
+
+      // ==========================================
       // ระบบวาดหน้าจอ (Render Engine)
       // ==========================================
       function renderBoard(data) {
@@ -346,21 +386,21 @@
         let colspanCount = columns.length + (hasSTRF ? 2 : 1) + (hasScoring ? 1 : 0);
 
         if (isLocalMode) {
-            let mH = (data && data.missionHeader) ? data.missionHeader : "-";
+            let mH = (data && data.missionHeader) ? escapeText(data.missionHeader) : "-";
             thead.innerHTML = `<tr><th colspan="${colspanCount}" id="tableMissionHeader">
                 <div style="display: flex; align-items: center; justify-content: flex-start; gap: 12px;">
-                    <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" style="height: 28px;">
+                    <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" onerror="this.onerror=null; this.src='logo_main.png';" style="height: 28px;">
                     <span>${mH}</span>
                 </div>
             </th></tr>` + 
             `<tr><th class="th-pilot">Pilot / Tail</th>` + 
-            columns.map(c => `<th style="padding: 8px;">${c.name}</th>`).join('') + 
+            columns.map(c => `<th style="padding: 8px;">${escapeText(c.name)}</th>`).join('') + 
             (hasSTRF ? `<th class="th-strf-total">รวม STRF</th>` : "") + 
             (hasScoring ? `<th class="th-strf-total" style="color: #FF9800; border-right: 3px solid #555;">คะแนน</th>` : "") + `</tr>`;
         } else {
             thead.innerHTML = `<tr><th class="th-pilot">#</th>` + 
-                columns.map(c => `<th>${c.name}</th>`).join('') + 
-                (hasSTRF ? `<th class="th-strf-total">${nextLetter}</th>` : "") + 
+                columns.map(c => `<th>${escapeText(c.name)}</th>`).join('') + 
+                (hasSTRF ? `<th class="th-strf-total">${escapeText(nextLetter)}</th>` : "") + 
                 (hasScoring ? `<th class="th-strf-total" style="color: #FF9800; border-right: 3px solid #555;">SCORE</th>` : "") + `</tr>`;
         }
 
@@ -416,33 +456,27 @@
             }).join('');
 
             let pilotInfoHTML = "";
-            let tailDisp = p.tail ? `<span style="color:#555;font-weight:bold;background:#fff;border:1px solid #ffc107;border-radius:4px;padding:2px 4px;font-size:1.8vh;margin-left:5px;display:inline-block;">Tail: ${p.tail}</span>` : "";
-            let pilotNameDisp = p.pilotName ? `<div style="font-weight:bold;font-size:2.5vh;text-transform:uppercase;color:#000;">${p.pilotName}</div>` : "";
-            let configDisp = p.config ? `<div style="font-size:1.8vh;font-weight:bold;color:#d32f2f;text-transform:uppercase;white-space:nowrap;">${p.config}</div>` : "";
+            let tailDisp = p.tail ? `<span style="color:#555;font-weight:bold;background:#fff;border:1px solid #ffc107;border-radius:4px;padding:2px 4px;font-size:1.8vh;margin-left:5px;display:inline-block;">Tail: ${escapeText(p.tail)}</span>` : "";
+            let pilotNameDisp = p.pilotName ? `<div style="font-weight:bold;font-size:2.5vh;text-transform:uppercase;color:#000;">${escapeText(p.pilotName)}</div>` : "";
+            let configDisp = p.config ? `<div style="font-size:1.8vh;font-weight:bold;color:#d32f2f;text-transform:uppercase;white-space:nowrap;">${escapeText(p.config)}</div>` : "";
             
             pilotInfoHTML = `<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; line-height: 1.1;">
-                <div style="font-size:2.2vh; font-weight:bold; color:#000; display:flex; align-items:center;">${p.num}${tailDisp}</div>
+                <div style="font-size:2.2vh; font-weight:bold; color:#000; display:flex; align-items:center;">${escapeText(p.num)}${tailDisp}</div>
                 ${pilotNameDisp}
                 ${configDisp}
             </div>`;
 
-            // เพิ่มช่องแสดงคะแนนรวม
+            // เพิ่มช่องแสดงคะแนนรวม (ผ่านตัวกรองความปลอดภัยและ OPSEC)
             let summaryCellHtml = "";
             if (hasScoring) {
-                let sHtml = p.scoreSummary || "";
-                
-                // [ฟีเจอร์ OPSEC] ถ้าเป็นจอออนไลน์ ให้ลบชื่อโปรไฟล์และเครื่องหมาย (:) ทิ้ง เหลือแต่ตัวเลข
-                if (!isLocalMode) {
-                    sHtml = sHtml.replace(/>[^<]*\s*:\s*<span/g, '><span');
-                }
-
+                let sHtml = sanitizeSummaryHtml(p.scoreSummary || "", isLocalMode);
                 summaryCellHtml = `<td style="background-color:#fff3cd; vertical-align:middle; font-size:2.2vh; padding:4px;">${sHtml}</td>`;
             }
 
             return `<tr class="pilot-block">
                 <td class="pilot-col">${pilotInfoHTML}</td>
                 ${colsHTML}
-                ${hasSTRF ? `<td class="total-col">${strfTotal}</td>` : ""}
+                ${hasSTRF ? `<td class="total-col">${escapeText(strfTotal)}</td>` : ""}
                 ${summaryCellHtml}
             </tr>`;
         }).join('');
