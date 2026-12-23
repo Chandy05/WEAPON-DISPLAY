@@ -70,21 +70,7 @@
         }
         .otp-badge.collapsed { transform: translateX(calc(100% - 15px)); opacity: 0.5; }
         .otp-badge.collapsed:hover { opacity: 1; }
-        /* ปรับตำแหน่งป้าย OTP ให้อยู่ระดับเดียวกับแถบฝูงบินในโหมด Local */
-        body.theme-local .otp-badge { 
-            display: block; 
-            top: 10px; 
-            right: 15px; 
-            padding: 6px 15px; 
-            font-size: 2.6vh; 
-            background: #1a1d20; 
-            border: 1px solid #555; 
-            box-shadow: none; 
-            border-radius: 6px; 
-        }
-        body.theme-local .otp-badge.collapsed { 
-            transform: translateX(calc(100% - 5px)); 
-        }
+        body.theme-local .otp-badge { display: block; }
 
         /* หน้าต่างกรอกรหัส (Login) */
         .otp-gate {
@@ -133,11 +119,11 @@
 <body>
 
     <!-- ป้าย OTP (ซ่อนอัตโนมัติในโหมดออนไลน์) -->
-    <div id="otpBadge" class="otp-badge" style="display:none;" onclick="this.classList.toggle('collapsed')" title="คลิกเพื่อพับเก็บ/แสดงผล">OTP: ------</div>
+    <div id="otpBadge" class="otp-badge" onclick="this.classList.toggle('collapsed')" title="คลิกเพื่อพับเก็บ/แสดงผล">OTP: ------</div>
 
     <!-- หน้าต่าง Login (แสดงเฉพาะออนไลน์) -->
     <div id="otpGate" class="otp-gate" style="display:none;">
-        <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" onerror="this.onerror=null; this.src='logo_main.png';" alt="Logo" style="height: 120px; margin-bottom: 20px;">
+        <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" alt="Logo" style="height: 120px; margin-bottom: 20px;">
         <div class="otp-title">🔒 กรุณากรอกรหัส OTP</div>
         <input type="text" id="otpInput" maxlength="6" placeholder="- - - - - -" inputmode="numeric">
         <button onclick="submitOtp()">ยืนยัน</button>
@@ -154,7 +140,7 @@
       const urlParams = new URLSearchParams(window.location.search);
       const isLocalMode = urlParams.get('local') === 'true' || window.location.href.includes('local=true');
 
-      // Firebase & Worker Config
+      // Worker Config
       const WORKER_BASE_URL = "https://chdy-otp-worker.chandy-score.workers.dev/";
 
       let lastMissionHeader = null;
@@ -170,38 +156,8 @@
           document.getElementById('displayTable').style.display = 'table';
           document.getElementById('otpGate').style.display = 'none';
 
-          // [OTP-SLAVE] จอ Local ไม่สร้าง OTP เองอีกต่อไป และไม่ PUT ไป Firebase
-          // หน้าที่เดียวคือดึงเลขที่จอหลักสร้างไว้มาแสดง
-          function applyOtpFromMaster(data) {
-              const badge = document.getElementById('otpBadge');
-              if (!badge) return;
-
-              // ลำดับความน่าเชื่อถือ: liveDisplayOTP (จอหลักเขียนตรงจาก masterOTP) -> data.otp
-              let otp = String(localStorage.getItem('liveDisplayOTP') || "").trim();
-              if (!otp && data && data.otp) otp = String(data.otp).trim();
-
-              // ไม่มีเลข / เลขไม่ครบ 6 หลัก / 000000 / จอหลักปิด Firebase => ซ่อนป้ายไปเลย
-              if (!/^\d{6}$/.test(otp) || otp === "000000") {
-                  badge.innerText = "OTP: ------";
-                  badge.style.display = 'none';
-                  return;
-              }
-
-              badge.style.display = '';
-              badge.innerText = "OTP: " + otp;
-          }
-
-          // [OTP-SLAVE] ยกเลิกการ force logout จากจอ Local
-          // การล้าง OTP (000000 / CLOSED) เป็นหน้าที่ของจอหลักเท่านั้น
-
           window.addEventListener('storage', (event) => {
             if (event.key === 'liveDisplayData' && event.newValue) renderBoard(JSON.parse(event.newValue));
-            // [OTP-SLAVE] จอหลักเปลี่ยน/ล้าง OTP -> อัปเดตป้ายทันทีโดยไม่ต้องรอข้อมูลตาราง
-            if (event.key === 'liveDisplayOTP' && isLocalMode) {
-                let d = null;
-                try { d = JSON.parse(localStorage.getItem('liveDisplayData') || 'null'); } catch(e) { d = null; }
-                applyOtpFromMaster(d);
-            }
           });
 
           window.addEventListener('DOMContentLoaded', () => {
@@ -253,11 +209,7 @@
               const response = await fetch(`${WORKER_BASE_URL}?otp=${inputVal}`);
               const data = await response.json();
               if (data && data.error) {
-                  if (data.error === "TOO_MANY_REQUESTS") {
-                      errorBox.innerText = "⛔ กรอกรหัสผิดหลายครั้งเกินไป กรุณารอ 1 นาทีแล้วลองใหม่";
-                  } else {
-                      errorBox.innerText = "❌ รหัส OTP ไม่ถูกต้อง กรุณาลองใหม่";
-                  }
+                  errorBox.innerText = "รหัส OTP ไม่ถูกต้อง กรุณาลองใหม่";
               } else {
                   verifiedOtp = inputVal;
                   sessionStorage.setItem('verifiedOtp', inputVal);
@@ -317,41 +269,27 @@
           document.getElementById('otpError').innerText = message;
       }
 
-      // ==========================================
-      // ระบบป้องกัน XSS (Security Sanitizer)
-      // ==========================================
-      function escapeText(str) {
-        if (str === null || str === undefined) return "";
-        return String(str)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#039;");
-      }
-
-      function sanitizeSummaryHtml(htmlStr, isLocal) {
-        if (!htmlStr) return "";
-        let s = String(htmlStr);
-        // ลบ script, event handlers (เช่น onerror, onclick) และ javascript: protocol ทั้งหมด
-        s = s.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
-        s = s.replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
-        s = s.replace(/javascript\s*:/gi, "");
-        if (!isLocal) {
-          s = s.replace(/>[^<]*\s*:\s*<span/g, "><span");
-        }
-        return s;
-      }
 
       // ==========================================
-      // ระบบวาดหน้าจอ (Render Engine)
+      // ระบบวาดหน้าจอ (Render Engine) - เหมือนเดิม
       // ==========================================
       function renderBoard(data) {
+        // [อัปเดต OTP บนหน้าจอ Local จากข้อมูลก้อนตารางโดยตรง]
         if (isLocalMode) {
-            // [OTP-SLAVE] แสดงเลขจากจอหลักทุกครั้งที่วาดกระดาน ไม่สร้างเลขใหม่
-            applyOtpFromMaster(data);
+            let badge = document.getElementById('otpBadge');
+            let fbEnabled = localStorage.getItem('vtp4_firebase_enabled') !== 'false';
+            
+            if (badge) {
+                // ต้องมีข้อมูล ไม่ถูกเคลียร์ และสวิตช์ Live เปิดอยู่
+                if (data && data.otp && !data.isCleared && fbEnabled) {
+                    badge.innerText = "OTP: " + data.otp;
+                    badge.style.display = 'block';
+                } else {
+                    badge.style.display = 'none';
+                }
+            }
         }
-        
+
         let displayTable = document.getElementById('displayTable');
         
         // กรณีไม่มีข้อมูล หรือถูกล้างกระดาน
@@ -361,7 +299,7 @@
                 document.getElementById('tableHead').innerHTML = `<tr><th style="padding:15px; font-size:24px; color:#ffeb3b; background:#343a40;">⏳ STANDBY / รอเริ่มภารกิจถัดไป...</th></tr>`;
                 document.getElementById('tableBody').innerHTML = `<tr><td style="height: 50vh; vertical-align:middle; text-align:center; font-size:20px; color:#555;">กระดานถูกล้าง กรุณากด TIME IN จากหน้าจอหลักเพื่อเริ่มการแสดงผล</td></tr>`;
             } else {
-                document.getElementById('tableHead').innerHTML = `<tr><th style="padding:15px; font-size:3vh; color:#fff; background:#1a1d20;">⏳ รอภารกิจเที่ยวต่อไป</th></tr>`;
+                document.getElementById('tableHead').innerHTML = `<tr><th style="padding:15px; font-size:3vh; color:#fff; background:#1a1d20;">⏳ รอภารกิจเที่ยวต่อไป...</th></tr>`;
                 document.getElementById('tableBody').innerHTML = `<tr><td style="height: 50vh; background: #fff;"></td></tr>`;
             }
             return;
@@ -375,32 +313,32 @@
         let tbody = document.getElementById('tableBody');
         
         let rowCount = Math.max(pilots.length, 4);
+        // คำนวณความสูงแถว: Local ใช้ 84vh (หลบ Taskbar), Online ใช้ 92vh
         let totalVh = isLocalMode ? 84 : 92;
         let rowH = (totalVh / rowCount) + "vh";
         document.documentElement.style.setProperty('--row-height', rowH);
 
         let hasSTRF = columns.some(col => col.isSTRF);
-        // ตรวจสอบสถานะการประเมินคะแนน
         let hasScoring = (data.scoringMode && data.scoringMode !== 'OFF');
         let nextLetter = String.fromCharCode(65 + columns.length);
         let colspanCount = columns.length + (hasSTRF ? 2 : 1) + (hasScoring ? 1 : 0);
 
         if (isLocalMode) {
-            let mH = (data && data.missionHeader) ? escapeText(data.missionHeader) : "-";
+            let mH = (data && data.missionHeader) ? data.missionHeader : "-";
             thead.innerHTML = `<tr><th colspan="${colspanCount}" id="tableMissionHeader">
                 <div style="display: flex; align-items: center; justify-content: flex-start; gap: 12px;">
-                    <img src="https://raw.githubusercontent.com/Chandy05/Chandy-MetarUpdate/main/logo_main.png" onerror="this.onerror=null; this.src='logo_main.png';" style="height: 28px;">
+                    <img src="logo_main.png" style="height: 28px;">
                     <span>${mH}</span>
                 </div>
             </th></tr>` + 
             `<tr><th class="th-pilot">Pilot / Tail</th>` + 
-            columns.map(c => `<th style="padding: 8px;">${escapeText(c.name)}</th>`).join('') + 
+            columns.map(c => `<th style="padding: 8px;">${c.name}</th>`).join('') + 
             (hasSTRF ? `<th class="th-strf-total">รวม STRF</th>` : "") + 
             (hasScoring ? `<th class="th-strf-total" style="color: #FF9800; border-right: 3px solid #555;">คะแนน</th>` : "") + `</tr>`;
         } else {
             thead.innerHTML = `<tr><th class="th-pilot">#</th>` + 
-                columns.map(c => `<th>${escapeText(c.name)}</th>`).join('') + 
-                (hasSTRF ? `<th class="th-strf-total">${escapeText(nextLetter)}</th>` : "") + 
+                columns.map(c => `<th>${c.name}</th>`).join('') + 
+                (hasSTRF ? `<th class="th-strf-total">${nextLetter}</th>` : "") + 
                 (hasScoring ? `<th class="th-strf-total" style="color: #FF9800; border-right: 3px solid #555;">SCORE</th>` : "") + `</tr>`;
         }
 
@@ -444,7 +382,7 @@
                             escaped = escaped.replace(/\s*F$/g, '<span style="color:#dc3545;font-weight:bold;margin-left:2px;">F</span>');
                             escaped = escaped.replace(/\s*\*$/g, '<span style="color:#ff9800;font-weight:bold;margin-left:2px;">*</span>');
                             
-                            // เปลี่ยนสีตัวเลขในวงเล็บให้เป็นสีส้มแดงเหมือนหน้าหลัก
+                            // [เพิ่มใหม่] ค้นหาตัวเลขในวงเล็บ เช่น [100] แล้วระบายสีแดงส้มตัวหนา เหมือนหน้าหลักเป๊ะๆ
                             escaped = escaped.replace(/(\[\d+\])/g, '<span style="color:#d84315; font-size:0.85em; font-weight:900; margin-left:6px;">$1</span>');
                             
                             spanHtml = inlineColor ? `<span class="${hlClass}" style="${inlineColor}">${escaped}</span>` : `<span class="${hlClass}">${escaped}</span>`;
@@ -456,27 +394,28 @@
             }).join('');
 
             let pilotInfoHTML = "";
-            let tailDisp = p.tail ? `<span style="color:#555;font-weight:bold;background:#fff;border:1px solid #ffc107;border-radius:4px;padding:2px 4px;font-size:1.8vh;margin-left:5px;display:inline-block;">Tail: ${escapeText(p.tail)}</span>` : "";
-            let pilotNameDisp = p.pilotName ? `<div style="font-weight:bold;font-size:2.5vh;text-transform:uppercase;color:#000;">${escapeText(p.pilotName)}</div>` : "";
-            let configDisp = p.config ? `<div style="font-size:1.8vh;font-weight:bold;color:#d32f2f;text-transform:uppercase;white-space:nowrap;">${escapeText(p.config)}</div>` : "";
-            
-            pilotInfoHTML = `<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; line-height: 1.1;">
-                <div style="font-size:2.2vh; font-weight:bold; color:#000; display:flex; align-items:center;">${escapeText(p.num)}${tailDisp}</div>
-                ${pilotNameDisp}
-                ${configDisp}
-            </div>`;
+            if (isLocalMode) {
+                let tailDisp = p.tail ? `<span style="color:#d32f2f;font-weight:bold;background:#fff;border:1px solid #ffc107;border-radius:4px;padding:2px 4px;font-size:1.8vh;display:inline-block;margin-top:2px;">Tail: ${p.tail}</span>` : "";
+                let pilotNameDisp = p.pilotName ? `<span style="font-weight:bold;font-size:2.5vh;text-transform:uppercase;color:#000;">${p.pilotName}</span>` : "";
+                pilotInfoHTML = `<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%;">
+                    <div class="pilot-num">${p.num}</div>
+                    ${pilotNameDisp}
+                    ${tailDisp}
+                </div>`;
+            } else {
+                pilotInfoHTML = `<div class="pilot-num">${p.num}</div>`;
+            }
 
-            // เพิ่มช่องแสดงคะแนนรวม (ผ่านตัวกรองความปลอดภัยและ OPSEC)
             let summaryCellHtml = "";
             if (hasScoring) {
-                let sHtml = sanitizeSummaryHtml(p.scoreSummary || "", isLocalMode);
+                let sHtml = p.scoreSummary || "";
                 summaryCellHtml = `<td style="background-color:#fff3cd; vertical-align:middle; font-size:2.2vh; padding:4px;">${sHtml}</td>`;
             }
 
             return `<tr class="pilot-block">
                 <td class="pilot-col">${pilotInfoHTML}</td>
                 ${colsHTML}
-                ${hasSTRF ? `<td class="total-col">${escapeText(strfTotal)}</td>` : ""}
+                ${hasSTRF ? `<td class="total-col">${strfTotal}</td>` : ""}
                 ${summaryCellHtml}
             </tr>`;
         }).join('');
